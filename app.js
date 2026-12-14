@@ -1,504 +1,294 @@
-/* ============================================
-   СОСТОЯНИЕ
-   ============================================ */
-const state = {
-    currentSubject: null,
-    currentSection: null,
-    currentTopic: null,
-    navigationStack: ['home'],
-    favorites: JSON.parse(localStorage.getItem('pwa_favorites') || '[]')
+/* ============ СОСТОЯНИЕ ============ */
+const store = {
+    theme: localStorage.getItem('pg_theme') || null,
+    read: JSON.parse(localStorage.getItem('pg_read') || '{}'),
+    stats: JSON.parse(localStorage.getItem('pg_stats') || '{}')
 };
 
-/* ============================================
-   ИНИЦИАЛИЗАЦИЯ
-   ============================================ */
+const nav = {
+    view: 'home',
+    subjectId: null,
+    sectionId: null,
+    topicId: null,
+    tab: 'theory',
+    deck: [],
+    pos: 0,
+    filterTopicId: null
+};
+
+/* ============ ТЕМА ============ */
+function initTheme() {
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const t = store.theme || (prefersDark ? 'dark' : 'light');
+    applyTheme(t);
+    document.getElementById('themeToggle').addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        const next = cur === 'dark' ? 'light' : 'dark';
+        applyTheme(next); store.theme = next;
+        localStorage.setItem('pg_theme', next);
+    });
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+        if (!store.theme) applyTheme(e.matches ? 'dark' : 'light');
+    });
+}
+function applyTheme(t) {
+    if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    else document.documentElement.removeAttribute('data-theme');
+}
+
+/* ============ ХЕДЕР ============ */
+function setHeader(title, backLabel, onBack) {
+    const h = document.getElementById('headerTitle');
+    const b = document.getElementById('backBtn');
+    if (title) { h.textContent = title; h.style.visibility = 'visible'; }
+    else h.style.visibility = 'hidden';
+    if (backLabel) {
+        b.style.display = 'flex';
+        document.getElementById('backLabel').textContent = backLabel;
+        b.onclick = onBack;
+    } else b.style.display = 'none';
+}
+
+/* ============ РЕНДЕР ============ */
+const view = () => document.getElementById('view');
+
+function render() {
+    const v = view();
+    v.innerHTML = '';
+    v.scrollTop = 0;
+
+    if (nav.view === 'home') { setHeader(null, null, null); renderHome(v); }
+    else if (nav.view === 'subject') { setHeader(getSubject().title, 'Предметы', goHome); renderSubject(v); }
+    else if (nav.view === 'section') { setHeader(getSection().title, getSubject().title, () => { nav.view = 'subject'; render(); }); renderSection(v); }
+    else if (nav.view === 'reader') { setHeader(getTopic().title, getSection().title, () => { nav.view = 'section'; render(); }); renderReader(v); }
+
+    const inner = v.querySelector('.view-inner');
+    if (inner) inner.classList.add('view-fade');
+}
+
+function renderHome(v) {
+    const wrap = el('div', 'view-inner');
+    wrap.appendChild(el('h1', 'page-title', 'Подготовка'));
+    const list = el('div', 'hub-list');
+    DATA.subjects.forEach(s => {
+        const c = el('div', 'hub-card');
+        c.innerHTML = `
+            <div class="hub-icon" style="background:${s.color}">${s.icon}</div>
+            <div class="hub-body">
+                <div class="hub-name">${s.title}</div>
+                <div class="hub-tag">${s.description}</div>
+            </div>
+            <div class="hub-arrow">${chev()}</div>`;
+        c.addEventListener('click', () => {
+            nav.view = 'subject'; nav.subjectId = s.id; nav.tab = 'theory'; nav.filterTopicId = null;
+            render();
+        });
+        list.appendChild(c);
+    });
+    wrap.appendChild(list);
+    v.appendChild(wrap);
+}
+
+function renderSubject(v) {
+    const s = getSubject();
+    const wrap = el('div', 'view-inner');
+    wrap.style.setProperty('--accent', s.color);
+    wrap.style.setProperty('--accent-soft', hexToRgba(s.color, 0.08));
+
+    const seg = el('div', 'segmented');
+    const t1 = el('button', nav.tab === 'theory' ? 'active' : '', 'Теория');
+    const t2 = el('button', nav.tab === 'cards' ? 'active' : '', 'Карточки');
+    t1.onclick = () => { nav.tab = 'theory'; render(); };
+    t2.onclick = () => { nav.tab = 'cards'; nav.filterTopicId = null; buildDeck(); render(); };
+    seg.append(t1, t2);
+    wrap.appendChild(seg);
+
+    if (nav.tab === 'theory') renderTheory(wrap, s);
+    else renderCards(wrap, s);
+
+    v.appendChild(wrap);
+}
+
+function renderTheory(wrap, s) {
+    const done = store.read[s.id] || [];
+    s.sections.forEach(sec => {
+        const grp = el('div', 'group');
+        grp.innerHTML = `<div class="group-label">${sec.title}</div>`;
+        sec.topics.forEach(t => {
+            const row = el('div', 'row');
+            const isDone = done.includes(t.id);
+            row.innerHTML = `
+                <div class="row-dot ${isDone ? 'done' : ''}" style="width:9px;height:9px;border-radius:50%;border:1.5px solid var(--text-3);flex-shrink:0;${isDone ? 'background:var(--success);border-color:var(--success)' : ''}"></div>
+                <div class="row-title">${t.title}</div>
+                <div class="row-chev">${chev()}</div>`;
+            row.onclick = () => {
+                nav.view = 'reader'; nav.sectionId = sec.id; nav.topicId = t.id;
+                markRead(s.id, t.id);
+                render();
+            };
+            grp.appendChild(row);
+        });
+        wrap.appendChild(grp);
+    });
+}
+
+function renderSection(v) {
+    const s = getSubject(), sec = getSection();
+    const wrap = el('div', 'view-inner');
+    wrap.style.setProperty('--accent', s.color);
+    wrap.style.setProperty('--accent-soft', hexToRgba(s.color, 0.08));
+
+    const head = el('div', 'mod-head');
+    head.innerHTML = `<div class="mod-title">${sec.title}</div><div class="mod-sub">${s.title}</div>`;
+    wrap.appendChild(head);
+
+    const grp = el('div', 'group');
+    sec.topics.forEach(t => {
+        const row = el('div', 'row');
+        row.innerHTML = `
+            <div class="row-title">${t.title}</div>
+            <div class="row-chev">${chev()}</div>`;
+        row.onclick = () => {
+            nav.view = 'reader'; nav.topicId = t.id;
+            markRead(s.id, t.id);
+            render();
+        };
+        grp.appendChild(row);
+    });
+    wrap.appendChild(grp);
+    v.appendChild(wrap);
+}
+
+function renderReader(v) {
+    const s = getSubject(), sec = getSection(), t = getTopic();
+    const wrap = el('div', 'view-inner');
+    wrap.style.setProperty('--accent', s.color);
+    wrap.style.setProperty('--accent-soft', hexToRgba(s.color, 0.08));
+
+    const rc = el('div', 'reader-content');
+    rc.innerHTML = `<h1 class="reader-title">${t.title}</h1><div class="reader-body">${t.content}</div>`;
+    wrap.appendChild(rc);
+
+    const pin = el('button', 'pin-btn', 'Закрепить на карточках');
+    pin.onclick = () => {
+        nav.view = 'subject'; nav.tab = 'cards'; nav.filterTopicId = t.id;
+        buildDeck();
+        render();
+        toast('Колода по теме «' + t.title + '»');
+    };
+    wrap.appendChild(pin);
+
+    const all = el('button', 'pin-btn secondary', 'Все карточки предмета');
+    all.onclick = () => {
+        nav.view = 'subject'; nav.tab = 'cards'; nav.filterTopicId = null;
+        buildDeck();
+        render();
+    };
+    wrap.appendChild(all);
+
+    v.appendChild(wrap);
+}
+
+/* ============ КОЛОДА ============ */
+function buildDeck() {
+    const s = getSubject();
+    let cards = [];
+    if (s.cards) {
+        s.cards.forEach(c => {
+            if (nav.filterTopicId && c.topicId !== nav.filterTopicId) return;
+            cards.push({ ...c });
+        });
+    }
+    nav.deck = shuffle(cards);
+    nav.pos = 0;
+}
+
+function renderCards(wrap, s) {
+    if (!nav.deck.length) {
+        wrap.innerHTML = '<div class="empty-state" style="text-align:center;padding:60px 20px;color:var(--text-3)"><p>Карточки для этого предмета пока не добавлены</p></div>';
+        return;
+    }
+    const total = nav.deck.length;
+
+    const bar = el('div', 'deck-progress');
+    const fill = el('span');
+    fill.style.width = Math.round((nav.pos / total) * 100) + '%';
+    bar.appendChild(fill);
+    wrap.appendChild(bar);
+
+    if (nav.pos >= total) { renderDone(wrap, s); return; }
+
+    const card = nav.deck[nav.pos];
+    const stage = el('div', 'deck-stage');
+    const dc = el('div', 'deck-card');
+    dc.innerHTML = `
+        <div class="deck-inner">
+            <div class="deck-face deck-front">
+                <div class="deck-tag">${s.title}</div>
+                <div class="deck-q">${card.q}</div>
+                <div class="deck-hint">Нажмите, чтобы перевернуть</div>
+            </div>
+            <div class="deck-face deck-back">
+                <div class="deck-a">${card.a}${card.note ? '<span class="sub">' + card.note + '</span>' : ''}</div>
+            </div>
+        </div>`;
+    dc.onclick = () => dc.classList.toggle('flipped');
+    stage.appendChild(dc);
+    wrap.appendChild(stage);
+
+    const act = el('div', 'deck-actions');
+    const again = el('button', 'btn-again', 'Снова');
+    const hard = el('button', 'btn-hard', 'Сложно');
+    const known = el('button', 'btn-known', 'Знаю');
+    again.onclick = (e) => { e.stopPropagation(); mark(card.id, 'again'); nav.deck.push(nav.deck.splice(nav.pos, 1)[0]); render(); };
+    hard.onclick = (e) => { e.stopPropagation(); mark(card.id, 'hard'); nav.deck.push(nav.deck.splice(nav.pos, 1)[0]); render(); };
+    known.onclick = (e) => { e.stopPropagation(); mark(card.id, 'known'); nav.pos++; render(); };
+    act.append(again, hard, known);
+    wrap.appendChild(act);
+}
+
+function renderDone(wrap, s) {
+    const d = el('div', 'deck-done');
+    d.innerHTML = `
+        <div class="check"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17L4 12"/></svg></div>
+        <h3>Готово</h3>
+        <p>Колода по предмету «${s.title}» пройдена.</p>`;
+    const again = el('button', 'pin-btn', 'Пройти заново');
+    again.onclick = () => { buildDeck(); render(); };
+    d.appendChild(again);
+    wrap.appendChild(d);
+}
+
+function mark(id, status) { store.stats[id] = status; localStorage.setItem('pg_stats', JSON.stringify(store.stats)); }
+function markRead(subjectId, topicId) {
+    if (!store.read[subjectId]) store.read[subjectId] = [];
+    if (!store.read[subjectId].includes(topicId)) {
+        store.read[subjectId].push(topicId);
+        localStorage.setItem('pg_read', JSON.stringify(store.read));
+    }
+}
+
+/* ============ НАВИГАЦИЯ ============ */
+function goHome() { nav.view = 'home'; nav.subjectId = null; nav.sectionId = null; nav.topicId = null; render(); }
+
+/* ============ УТИЛИТЫ ============ */
+function getSubject() { return DATA.subjects.find(s => s.id === nav.subjectId); }
+function getSection() { return getSubject().sections.find(s => s.id === nav.sectionId); }
+function getTopic() { return getSection().topics.find(t => t.id === nav.topicId); }
+function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; }
+function chev() { return '<svg width="8" height="14" viewBox="0 0 8 14" fill="none"><path d="M1 1L6 7L1 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'; }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function hexToRgba(hex, a) { const n = parseInt(hex.slice(1), 16); return 'rgba(' + ((n>>16)&255) + ',' + ((n>>8)&255) + ',' + (n&255) + ',' + a + ')'; }
+
+/* ============ TOAST ============ */
+let tt;
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 1800); }
+
+/* ============ СТАРТ ============ */
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
-    renderSubjects();
-    setupTabBar();
-    setupBackButton();
-    setupSearch();
-    setupServiceWorker();
-});
-
-/* ============================================
-   ПЕРЕКЛЮЧЕНИЕ ТЕМЫ
-   ============================================ */
-function initTheme() {
-    const saved = localStorage.getItem('pwa_theme');
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const theme = saved || (prefersDark ? 'dark' : 'light');
-    applyTheme(theme);
-
-    document.getElementById('themeToggle').addEventListener('click', () => {
-        const current = document.documentElement.getAttribute('data-theme') || 'light';
-        const next = current === 'dark' ? 'light' : 'dark';
-        applyTheme(next);
-        localStorage.setItem('pwa_theme', next);
-    });
-
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-        if (!localStorage.getItem('pwa_theme')) {
-            applyTheme(e.matches ? 'dark' : 'light');
-        }
-    });
-}
-
-function applyTheme(theme) {
-    if (theme === 'dark') {
-        document.documentElement.setAttribute('data-theme', 'dark');
-        document.querySelector('meta[name="theme-color"]').setAttribute('content', '#000000');
-    } else {
-        document.documentElement.removeAttribute('data-theme');
-        document.querySelector('meta[name="theme-color"]').setAttribute('content', '#F5F5F7');
-    }
-}
-
-/* ============================================
-   ГЛАВНЫЙ ЭКРАН
-   ============================================ */
-function renderSubjects() {
-    const grid = document.getElementById('subjectsGrid');
-    grid.innerHTML = DATA.subjects.map((subject, i) => `
-        <div class="subject-card ${i === 0 ? 'featured' : ''}" data-subject-id="${subject.id}">
-            <div class="subject-icon" style="background: ${subject.color};">
-                ${subject.icon}
-            </div>
-            <div class="subject-info">
-                <div class="subject-title">${subject.title}</div>
-                <div class="subject-description">${subject.description}</div>
-            </div>
-            <div class="subject-meta">
-                <div class="subject-count">${subject.sections.length} разделов</div>
-                <div class="subject-arrow">
-                    <svg width="7" height="12" viewBox="0 0 7 12" fill="none">
-                        <path d="M1 1L6 6L1 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                </div>
-            </div>
-        </div>
-    `).join('');
-
-    grid.querySelectorAll('.subject-card').forEach(card => {
-        card.addEventListener('click', () => openSubject(card.dataset.subjectId));
-    });
-}
-
-/* ============================================
-   НАВИГАЦИЯ
-   ============================================ */
-function openSubject(subjectId) {
-    const subject = DATA.subjects.find(s => s.id === subjectId);
-    if (!subject) return;
-
-    state.currentSubject = subject;
-    state.navigationStack.push('sections');
-
-    document.getElementById('subjectHero').innerHTML = `
-        <div class="section-hero-icon" style="background: ${subject.color};">${subject.icon}</div>
-        <h2 class="section-hero-title">${subject.title}</h2>
-        <p class="section-hero-subtitle">${subject.description}</p>
-    `;
-
-    const list = document.getElementById('sectionsList');
-    list.innerHTML = subject.sections.map(section => `
-        <div class="list-item" data-section-id="${section.id}">
-            <div class="list-item-title">${section.title}</div>
-            <div class="list-item-meta">${section.topics.length}</div>
-            <div class="list-item-arrow">
-                <svg width="7" height="12" viewBox="0 0 7 12" fill="none">
-                    <path d="M1 1L6 6L1 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-            </div>
-        </div>
-    `).join('');
-
-    list.querySelectorAll('.list-item').forEach(item => {
-        item.addEventListener('click', () => openSection(item.dataset.sectionId));
-    });
-
-    showScreen('screenSections');
-    updateHeader(subject.title, true);
-}
-
-function openSection(sectionId) {
-    const section = state.currentSubject.sections.find(s => s.id === sectionId);
-    if (!section) return;
-
-    state.currentSection = section;
-    state.navigationStack.push('topics');
-
-    document.getElementById('sectionHero').innerHTML = `
-        <h2 class="section-hero-title">${section.title}</h2>
-        <p class="section-hero-subtitle">${state.currentSubject.title}</p>
-    `;
-
-    const list = document.getElementById('topicsList');
-    list.innerHTML = section.topics.map(topic => `
-        <div class="list-item" data-topic-id="${topic.id}">
-            <div class="list-item-title">${topic.title}</div>
-            <div class="list-item-arrow">
-                <svg width="7" height="12" viewBox="0 0 7 12" fill="none">
-                    <path d="M1 1L6 6L1 11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-            </div>
-        </div>
-    `).join('');
-
-    list.querySelectorAll('.list-item').forEach(item => {
-        item.addEventListener('click', () => openTopic(item.dataset.topicId));
-    });
-
-    showScreen('screenTopics');
-    updateHeader(section.title, true);
-}
-
-function openTopic(topicId) {
-    const topic = state.currentSection.topics.find(t => t.id === topicId);
-    if (!topic) return;
-
-    state.currentTopic = topic;
-    state.navigationStack.push('reader');
-
-    const isFav = state.favorites.includes(getTopicKey());
-
-    const content = document.getElementById('readerContent');
-    content.innerHTML = `
-        <h1 class="reader-title">${topic.title}</h1>
-        <div class="reader-body">${topic.content}</div>
-    `;
-
-    const favBtn = document.createElement('button');
-    favBtn.className = 'favorite-btn' + (isFav ? ' is-favorite' : '');
-    favBtn.innerHTML = `
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
-        </svg>
-        <span>${isFav ? 'В избранном' : 'В избранное'}</span>
-    `;
-    favBtn.addEventListener('click', toggleFavorite);
-    content.appendChild(favBtn);
-
-    showScreen('screenReader');
-    updateHeader(topic.title, true);
-    document.getElementById('screenReader').scrollTop = 0;
-}
-
-function getTopicKey() {
-    if (!state.currentSubject || !state.currentSection || !state.currentTopic) return '';
-    return `${state.currentSubject.id}|${state.currentSection.id}|${state.currentTopic.id}`;
-}
-
-function showScreen(screenId) {
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById(screenId).classList.add('active');
-}
-
-function updateHeader(title, showBack) {
-    document.getElementById('headerTitle').textContent = title;
-    document.getElementById('backBtn').style.display = showBack ? 'flex' : 'none';
-}
-
-function setupBackButton() {
-    document.getElementById('backBtn').addEventListener('click', goBack);
-}
-
-function goBack() {
-    if (state.navigationStack.length <= 1) return;
-
-    state.navigationStack.pop();
-    const prev = state.navigationStack[state.navigationStack.length - 1];
-
-    if (prev === 'home') {
-        state.currentSubject = null;
-        state.currentSection = null;
-        state.currentTopic = null;
-        showScreen('screenHome');
-        updateHeader('Справочник', false);
-    } else if (prev === 'sections') {
-        state.currentSection = null;
-        state.currentTopic = null;
-        showScreen('screenSections');
-        updateHeader(state.currentSubject.title, true);
-    } else if (prev === 'topics') {
-        state.currentTopic = null;
-        showScreen('screenTopics');
-        updateHeader(state.currentSection.title, true);
-    }
-}
-
-/* ============================================
-   TAB BAR
-   ============================================ */
-function setupTabBar() {
-    document.querySelectorAll('.tab-item').forEach(tab => {
-        tab.addEventListener('click', () => switchTab(tab.dataset.tab));
-    });
-}
-
-function switchTab(tabName) {
-    document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
-    document.querySelector(`.tab-item[data-tab="${tabName}"]`).classList.add('active');
-    state.navigationStack = [tabName === 'home' ? 'home' : tabName];
-
-    if (tabName === 'home') {
-        state.currentSubject = null;
-        state.currentSection = null;
-        state.currentTopic = null;
-        showScreen('screenHome');
-        updateHeader('Справочник', false);
-    } else if (tabName === 'search') {
-        showScreen('screenSearch');
-        updateHeader('Поиск', false);
-        setTimeout(() => document.getElementById('searchInput').focus(), 300);
-    } else if (tabName === 'favorites') {
-        renderFavorites();
-        showScreen('screenFavorites');
-        updateHeader('Избранное', false);
-    }
-}
-
-/* ============================================
-   ИЗБРАННОЕ
-   ============================================ */
-function toggleFavorite() {
-    const key = getTopicKey();
-    const idx = state.favorites.indexOf(key);
-    const btn = document.querySelector('.favorite-btn');
-
-    if (idx > -1) {
-        state.favorites.splice(idx, 1);
-        btn.classList.remove('is-favorite');
-        btn.innerHTML = `
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
-            </svg>
-            <span>В избранное</span>
-        `;
-        showToast('Удалено из избранного');
-    } else {
-        state.favorites.push(key);
-        btn.classList.add('is-favorite');
-        btn.innerHTML = `
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
-            </svg>
-            <span>В избранном</span>
-        `;
-        showToast('Добавлено в избранное');
-    }
-    localStorage.setItem('pwa_favorites', JSON.stringify(state.favorites));
-}
-
-function renderFavorites() {
-    const list = document.getElementById('favoritesList');
-
-    if (state.favorites.length === 0) {
-        list.innerHTML = `
-            <div class="empty-state">
-                <div class="empty-icon">
-                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
-                    </svg>
-                </div>
-                <p class="empty-title">Пока пусто</p>
-                <p class="empty-subtitle">Нажмите на звёздочку в теме, чтобы добавить её сюда</p>
-            </div>
-        `;
-        return;
-    }
-
-    const groups = {};
-    state.favorites.forEach(key => {
-        const [subjId, secId, topId] = key.split('|');
-        const subject = DATA.subjects.find(s => s.id === subjId);
-        if (!subject) return;
-        const section = subject.sections.find(s => s.id === secId);
-        if (!section) return;
-        const topic = section.topics.find(t => t.id === topId);
-        if (!topic) return;
-        if (!groups[subjId]) groups[subjId] = { subject, items: [] };
-        groups[subjId].items.push({ section, topic, key });
-    });
-
-    list.innerHTML = Object.values(groups).map(group => `
-        <div class="fav-group">
-            <div class="fav-group-title">${group.subject.icon} ${group.subject.title}</div>
-            ${group.items.map(item => `
-                <div class="fav-item" data-key="${item.key}">
-                    <div class="fav-item-title">${item.topic.title}</div>
-                    <button class="fav-remove" data-key="${item.key}">Удалить</button>
-                </div>
-            `).join('')}
-        </div>
-    `).join('');
-
-    list.querySelectorAll('.fav-item').forEach(item => {
-        item.addEventListener('click', (e) => {
-            if (e.target.classList.contains('fav-remove')) return;
-            navigateToTopicByKey(item.dataset.key);
-        });
-    });
-
-    list.querySelectorAll('.fav-remove').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            state.favorites = state.favorites.filter(k => k !== btn.dataset.key);
-            localStorage.setItem('pwa_favorites', JSON.stringify(state.favorites));
-            renderFavorites();
-            showToast('Удалено из избранного');
-        });
-    });
-}
-
-function navigateToTopicByKey(key) {
-    const [subjId, secId, topId] = key.split('|');
-    const subject = DATA.subjects.find(s => s.id === subjId);
-    if (!subject) return;
-    const section = subject.sections.find(s => s.id === secId);
-    if (!section) return;
-    const topic = section.topics.find(t => t.id === topId);
-    if (!topic) return;
-
-    state.currentSubject = subject;
-    state.currentSection = section;
-    state.currentTopic = topic;
-    state.navigationStack = ['home', 'sections', 'topics', 'reader'];
-
-    openSubject(subjId);
-    openSection(secId);
-    openTopic(topId);
-
-    document.querySelectorAll('.tab-item').forEach(t => t.classList.remove('active'));
-    document.querySelector('.tab-item[data-tab="home"]').classList.add('active');
-}
-
-/* ============================================
-   ПОИСК
-   ============================================ */
-function setupSearch() {
-    const input = document.getElementById('searchInput');
-    const clearBtn = document.getElementById('searchClear');
-    const results = document.getElementById('searchResults');
-
-    input.addEventListener('input', () => {
-        const query = input.value.trim();
-        clearBtn.style.display = query ? 'flex' : 'none';
-        if (!query) {
-            results.innerHTML = `
-                <div class="empty-state">
-                    <div class="empty-icon">
-                        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-                            <circle cx="11" cy="11" r="7"/>
-                            <path d="M20 20L16.5 16.5"/>
-                        </svg>
-                    </div>
-                    <p class="empty-title">Поиск по темам</p>
-                    <p class="empty-subtitle">Начните вводить запрос</p>
-                </div>
-            `;
-            return;
-        }
-        performSearch(query);
-    });
-
-    clearBtn.addEventListener('click', () => {
-        input.value = '';
-        clearBtn.style.display = 'none';
-        input.focus();
-    });
-}
-
-function performSearch(query) {
-    const results = document.getElementById('searchResults');
-    const q = query.toLowerCase();
-    const matches = [];
-
-    DATA.subjects.forEach(subject => {
-        subject.sections.forEach(section => {
-            section.topics.forEach(topic => {
-                const titleMatch = topic.title.toLowerCase().includes(q);
-                const contentText = topic.content.replace(/<[^>]+>/g, ' ').toLowerCase();
-                const contentMatch = contentText.includes(q);
-                if (titleMatch || contentMatch) matches.push({ subject, section, topic });
-            });
-        });
-    });
-
-    if (matches.length === 0) {
-        results.innerHTML = `
-            <div class="empty-state">
-                <div class="empty-icon">
-                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-                        <circle cx="12" cy="12" r="10"/>
-                        <path d="M8 12h8"/>
-                    </svg>
-                </div>
-                <p class="empty-title">Ничего не найдено</p>
-                <p class="empty-subtitle">Попробуйте другой запрос</p>
-            </div>
-        `;
-        return;
-    }
-
-    const groups = {};
-    matches.forEach(m => {
-        if (!groups[m.subject.id]) groups[m.subject.id] = { subject: m.subject, items: [] };
-        groups[m.subject.id].items.push(m);
-    });
-
-    results.innerHTML = Object.values(groups).map(group => `
-        <div class="search-group">
-            <div class="search-group-title">${group.subject.icon} ${group.subject.title}</div>
-            ${group.items.map(m => `
-                <div class="search-item" data-subject="${m.subject.id}" data-section="${m.section.id}" data-topic="${m.topic.id}">
-                    <div class="search-item-title">${highlightText(m.topic.title, query)}</div>
-                    <div class="search-item-path">${m.section.title}</div>
-                </div>
-            `).join('')}
-        </div>
-    `).join('');
-
-    results.querySelectorAll('.search-item').forEach(item => {
-        item.addEventListener('click', () => {
-            navigateToTopicByKey(`${item.dataset.subject}|${item.dataset.section}|${item.dataset.topic}`);
-            document.getElementById('searchInput').value = '';
-            document.getElementById('searchClear').style.display = 'none';
-        });
-    });
-}
-
-function highlightText(text, query) {
-    if (!query) return text;
-    const regex = new RegExp(`(${escapeRegExp(query)})`, 'gi');
-    return text.replace(regex, '<mark>$1</mark>');
-}
-
-function escapeRegExp(string) {
-    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/* ============================================
-   TOAST
-   ============================================ */
-let toastTimeout;
-function showToast(message) {
-    const toast = document.getElementById('toast');
-    toast.textContent = message;
-    toast.classList.add('show');
-    clearTimeout(toastTimeout);
-    toastTimeout = setTimeout(() => toast.classList.remove('show'), 2000);
-}
-
-/* ============================================
-   SERVICE WORKER
-   ============================================ */
-function setupServiceWorker() {
+    render();
     if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-            navigator.serviceWorker.register('sw.js')
-                .then(() => console.log('✅ SW registered'))
-                .catch(err => console.log('❌ SW error:', err));
-        });
+        window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
     }
-}
+});

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pwa-spravochnik-v8';
+const CACHE_NAME = 'pwa-spravochnik-v10';
 const ASSETS_TO_CACHE = [
     '/',
     '/index.html',
@@ -9,7 +9,6 @@ const ASSETS_TO_CACHE = [
 ];
 
 self.addEventListener('install', event => {
-    console.log('[SW] Installing...');
     event.waitUntil(
         caches.open(CACHE_NAME)
             .then(cache => cache.addAll(ASSETS_TO_CACHE))
@@ -18,7 +17,6 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
-    console.log('[SW] Activating');
     event.waitUntil(
         caches.keys().then(cacheNames => {
             return Promise.all(

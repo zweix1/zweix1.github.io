@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pwa-spravochnik-v5';
+const CACHE_NAME = 'pwa-spravochnik-v6';
 const ASSETS_TO_CACHE = [
     '/',
     '/index.html',

@@ -1,12 +1,10 @@
 /* ============================================
-   APPLE HIG — ЧИСТЫЙ ДИЗАЙН
+   APPLE HIG — ИСПРАВЛЕННАЯ ВЕРСИЯ
    ============================================ */
 
-/* --- Цветовая система --- */
 :root {
     --bg: #F5F5F7;
     --bg-elevated: #FFFFFF;
-    --bg-elevated-2: #FFFFFF;
     --bg-hover: rgba(0, 0, 0, 0.03);
     --bg-active: rgba(0, 0, 0, 0.06);
 
@@ -24,7 +22,6 @@
     --danger: #FF3B30;
     --danger-soft: rgba(255, 59, 48, 0.1);
 
-    --success: #34C759;
     --warning: #FF9500;
 
     --header-bg: rgba(245, 245, 247, 0.72);
@@ -42,7 +39,6 @@
     --radius-sm: 10px;
     --radius-md: 14px;
     --radius-lg: 18px;
-    --radius-xl: 22px;
 
     --transition: cubic-bezier(0.25, 0.1, 0.25, 1);
 }
@@ -50,7 +46,6 @@
 [data-theme="dark"] {
     --bg: #000000;
     --bg-elevated: #1C1C1E;
-    --bg-elevated-2: #2C2C2E;
     --bg-hover: rgba(255, 255, 255, 0.05);
     --bg-active: rgba(255, 255, 255, 0.08);
 
@@ -67,8 +62,8 @@
 
     --danger-soft: rgba(255, 59, 48, 0.15);
 
-    --header-bg: rgba(0, 0, 0, 0.72);
-    --tab-bg: rgba(0, 0, 0, 0.72);
+    --header-bg: rgba(0, 0, 0, 0.8);
+    --tab-bg: rgba(0, 0, 0, 0.8);
 
     --formula-bg: rgba(10, 132, 255, 0.1);
     --formula-border: #0A84FF;
@@ -88,19 +83,28 @@
 html, body {
     height: 100%;
     overflow: hidden;
+    background-color: var(--bg);
+    color: var(--text-primary);
+    overscroll-behavior: none;
+    -webkit-overscroll-behavior: none;
+    transition: background-color 0.3s var(--transition), color 0.3s var(--transition);
+}
+
+:root {
+    color-scheme: light;
+}
+
+[data-theme="dark"] {
+    color-scheme: dark;
 }
 
 body {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
-    background: var(--bg);
-    color: var(--text-primary);
     font-size: 16px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-    overscroll-behavior: none;
-    transition: background-color 0.3s var(--transition), color 0.3s var(--transition);
 }
 
 button {
@@ -130,7 +134,7 @@ input {
     background: var(--header-bg);
     backdrop-filter: saturate(180%) blur(20px);
     -webkit-backdrop-filter: saturate(180%) blur(20px);
-    border-bottom: 0.5px solid var(--border);
+    border-bottom: 0.5px solid var(--border-strong);
     padding-top: var(--sat);
     transition: background-color 0.3s var(--transition);
 }
@@ -206,6 +210,7 @@ input {
     position: relative;
     padding-top: calc(var(--sat) + 48px);
     padding-bottom: calc(var(--sab) + 56px);
+    background-color: var(--bg);
 }
 
 .screen {
@@ -217,6 +222,7 @@ input {
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
+    overscroll-behavior: none;
     opacity: 0;
     visibility: hidden;
     transform: translateY(8px);
@@ -618,7 +624,7 @@ input {
     display: flex;
     align-items: center;
     gap: 8px;
-    transition: border-color 0.2s var(--transition), background-color 0.2s var(--transition);
+    transition: border-color 0.2s var(--transition);
 }
 
 .search-bar:focus-within {
@@ -816,7 +822,7 @@ input {
     background: var(--tab-bg);
     backdrop-filter: saturate(180%) blur(20px);
     -webkit-backdrop-filter: saturate(180%) blur(20px);
-    border-top: 0.5px solid var(--border);
+    border-top: 0.5px solid var(--border-strong);
     display: flex;
     justify-content: space-around;
     align-items: stretch;
@@ -878,7 +884,7 @@ input {
     transform: translateX(-50%) translateY(0);
 }
 
-/* --- Анимации появления --- */
+/* --- Анимации --- */
 @keyframes fadeInUp {
     from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: translateY(0); }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pwa-spravochnik-v2';
+const CACHE_NAME = 'pwa-spravochnik-v5';
 const ASSETS_TO_CACHE = [
     '/',
     '/index.html',
@@ -9,7 +9,7 @@ const ASSETS_TO_CACHE = [
 ];
 
 self.addEventListener('install', event => {
-    console.log('[SW] Установка...');
+    console.log('[SW] Installing...');
     event.waitUntil(
         caches.open(CACHE_NAME)
             .then(cache => cache.addAll(ASSETS_TO_CACHE))
@@ -18,7 +18,7 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
-    console.log('[SW] Активация');
+    console.log('[SW] Activating');
     event.waitUntil(
         caches.keys().then(cacheNames => {
             return Promise.all(
@@ -48,7 +48,7 @@ self.addEventListener('fetch', event => {
                 })
                 .catch(() => {
                     if (event.request.destination === 'document') return caches.match('/index.html');
-                    return new Response('Офлайн', { status: 503 });
+                    return new Response('Offline', { status: 503 });
                 });
         })
     );
